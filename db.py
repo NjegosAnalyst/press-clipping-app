@@ -87,6 +87,18 @@ def init_db():
             """
         )
     conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS competitor_reports (
+            id {"SERIAL PRIMARY KEY" if IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"},
+            run_at TEXT NOT NULL,
+            competitor TEXT NOT NULL,
+            summary TEXT,
+            sources TEXT,
+            error TEXT
+        )
+        """
+    )
+    conn.execute(
         """
         CREATE TABLE IF NOT EXISTS meta (
             key TEXT PRIMARY KEY,
@@ -269,3 +281,52 @@ def get_channel_distribution():
     ).fetchall()
     conn.close()
     return {row["channel"]: row["count"] for row in rows}
+
+
+def link_exists(link):
+    """Da li članak sa ovim URL-om već postoji u bazi (bez obzira na
+    ključnu riječ i kanal)."""
+    conn = get_connection()
+    row = conn.execute("SELECT 1 FROM articles WHERE link = ? LIMIT 1", (link,)).fetchone()
+    conn.close()
+    return row is not None
+
+
+def increment_meta_counter(key):
+    """Povećava brojač u meta tabeli za 1 i vraća novu vrijednost."""
+    current = int(get_meta(key, "0") or 0) + 1
+    set_meta(key, str(current))
+    return current
+
+
+def insert_competitor_report(run_at, competitor, summary, sources_json, error=None):
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO competitor_reports (run_at, competitor, summary, sources, error) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (run_at, competitor, summary, sources_json, error),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_competitor_runs(limit=50):
+    """Lista datuma/vremena prethodnih istraživanja konkurencije (najnovije prvo)."""
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT run_at, COUNT(*) AS count FROM competitor_reports "
+        "GROUP BY run_at ORDER BY run_at DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    conn.close()
+    return [{"run_at": row["run_at"], "count": row["count"]} for row in rows]
+
+
+def get_competitor_reports(run_at):
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM competitor_reports WHERE run_at = ? ORDER BY id",
+        (run_at,),
+    ).fetchall()
+    conn.close()
+    return rows

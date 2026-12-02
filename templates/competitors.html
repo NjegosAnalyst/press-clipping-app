@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Press Clipping — Konkurencija</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">PC</span>
+        <div class="brand-text">
+          <span class="brand-name">Press Clipping</span>
+          <span class="brand-sub">Media Intelligence</span>
+        </div>
+      </div>
+
+      <nav class="topbar-nav">
+        <a href="{{ url_for('index') }}" class="topbar-nav-link">Pregled</a>
+        <a href="{{ url_for('trends') }}" class="topbar-nav-link">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="14 7 21 7 21 14"></polyline></svg>
+          Trendovi
+        </a>
+        <a href="{{ url_for('competitors') }}" class="topbar-nav-link active">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l6-12 4 7 3-4 5 9z"></path></svg>
+          Konkurencija
+        </a>
+      </nav>
+
+      <div class="topbar-metric">
+        <span class="topbar-metric-value">{{ calls_today }}/{{ calls_limit }}</span>
+        <span class="topbar-metric-label">Perplexity poziva danas</span>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="research-status" class="check-status"></span>
+        <button id="research-btn" class="btn btn-accent" type="button" {% if not perplexity_configured %}disabled{% endif %}>
+          🔎 Istraži
+        </button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-section-title">Konkurenti</div>
+        <div class="pill-row">
+          {% for c in competitors %}<span class="pill">{{ c }}</span>{% endfor %}
+        </div>
+
+        <div class="sidebar-section-title" style="margin-top: 22px;">Prethodna istraživanja</div>
+        {% if runs %}
+        <div class="run-list">
+          {% for r in runs %}
+          <a href="{{ url_for('competitors', run=r.run_at) }}" class="run-link {% if r.run_at == selected_run %}active{% endif %}">
+            {{ r.run_at }}
+          </a>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="empty-state-hint">Još nema sačuvanih istraživanja.</p>
+        {% endif %}
+      </aside>
+
+      <main>
+        {% if not perplexity_configured %}
+        <div class="notice notice-warn">
+          PERPLEXITY_API_KEY nije postavljen u .env — istraživanje konkurencije je isključeno.
+        </div>
+        {% else %}
+        <div class="notice">
+          Istraživanje se pokreće samo ručno i troši {{ competitors|length }} Perplexity poziva
+          (1 po konkurentu). Dnevni limit: {{ calls_limit }}.
+        </div>
+        {% endif %}
+
+        <div class="results-header">
+          <h2>Konkurencija</h2>
+          <span class="last-check">Prikazano istraživanje: <strong>{{ selected_run or "—" }}</strong></span>
+        </div>
+
+        {% if reports %}
+        <div class="report-grid">
+          {% for r in reports %}
+          <section class="report-card">
+            <h3>{{ r.competitor }}</h3>
+            {% if r.error %}
+            <p class="report-error">{{ r.error }}</p>
+            {% else %}
+            <div class="report-body">{{ r.html }}</div>
+            {% if r.sources %}
+            <div class="sidebar-section-title">Izvori</div>
+            <ol class="report-sources">
+              {% for s in r.sources %}
+              <li><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.title }}</a></li>
+              {% endfor %}
+            </ol>
+            {% endif %}
+            {% endif %}
+          </section>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+          <div class="empty-state-icon">⛷️</div>
+          <p>Nema izvještaja o konkurenciji.</p>
+          <p class="empty-state-hint">Pritisnite "Istraži" da pokrenete prvo istraživanje.</p>
+        </div>
+        {% endif %}
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const btn = document.getElementById("research-btn");
+    const status = document.getElementById("research-status");
+
+    btn.addEventListener("click", async () => {
+      if (!confirm("Istraživanje troši {{ competitors|length }} Perplexity poziva. Nastaviti?")) return;
+      btn.disabled = true;
+      const originalHTML = btn.innerHTML;
+      btn.innerHTML = "⏳ Istraživanje u toku...";
+      status.textContent = "";
+      try {
+        const res = await fetch("{{ url_for('competitors_research') }}", { method: "POST" });
+        const data = await res.json();
+        if (data.run_at) {
+          window.location.href = "{{ url_for('competitors') }}?run=" + encodeURIComponent(data.run_at);
+          return;
+        }
+        status.textContent = data.message || "Istraživanje nije uspjelo.";
+      } catch (err) {
+        status.textContent = "Greška prilikom istraživanja.";
+      }
+      btn.disabled = false;
+      btn.innerHTML = originalHTML;
+    });
+  </script>
+</body>
+</html>

@@ -8,6 +8,7 @@
 KEYWORDS = [
     "Jahorina",
     "Olimpijski centar Jahorina",
+    "Nedeljko Elek",
 ]
 
 # Dodatne varijacije/sinonimi ključnih riječi - pretražuju se kao zasebni
@@ -17,7 +18,6 @@ KEYWORDS = [
 # pretrage, ne dodaju nove kategorije.
 KEYWORD_VARIATIONS = [
     "OC Jahorina",
-    "Olimpijski centar Jahorina",
     "Jahorina olympic",
     "Jahorina skijanje",
     "Jahorina turizam",
@@ -70,9 +70,11 @@ EXTRA_FEEDS = [
 CHECK_INTERVAL_HOURS = 2
 
 # Koliko često (u satima) se automatski provjerava YouTube (odvojeno i rjeđe
-# od RSS/Google News provjere, zbog dnevne kvote YouTube Data API-ja - 6
-# provjera dnevno uz ~1600 units po provjeri ostaje ispod limita od 10.000).
-YOUTUBE_CHECK_INTERVAL_HOURS = 4
+# od RSS/Google News provjere, zbog dnevne kvote YouTube Data API-ja).
+# Svaki termin (KEYWORDS + KEYWORD_VARIATIONS) = 1 search = 100 units.
+# 16 termina = ~1600 units po provjeri; 4 provjere dnevno (svakih 6h) =
+# ~6400 units, što ostavlja rezervu ispod limita od 10.000 units/dan.
+YOUTUBE_CHECK_INTERVAL_HOURS = 6
 
 # U koji sat (0-23) se jednom dnevno pokreće "duboka" pretraga Google News-a
 # sa "when:30d" modifikatorom, koja hvata starije članke (do 30 dana unazad)
@@ -81,3 +83,31 @@ DEEP_CHECK_HOUR = 3
 
 # Putanja do SQLite baze podataka
 DATABASE_PATH = "clippings.db"
+
+# ---------------------------------------------------------------------------
+# Perplexity (Sonar API) - ključ se čita iz .env kao PERPLEXITY_API_KEY.
+# Ako ključ nije postavljen, Perplexity dio se preskače (ostalo radi normalno).
+# ---------------------------------------------------------------------------
+
+# Model koji se koristi za sve Perplexity pozive.
+PERPLEXITY_MODEL = "sonar"
+
+# Zaštita od prevelike potrošnje: ukupan broj Perplexity API poziva dnevno
+# (zbir automatske provjere, ručnog dugmeta "Provjeri Perplexity" i
+# istraživanja konkurencije). Kad se limit dostigne, novi pozivi se preskaču
+# do sljedećeg dana.
+PERPLEXITY_MAX_CALLS_PER_DAY = 20
+
+# U koji sat (0-23) se jednom dnevno automatski pokreće Perplexity provjera
+# pomena sa weba (1 poziv po ključnoj riječi iz KEYWORDS).
+PERPLEXITY_CHECK_HOUR = 7
+
+# Konkurentski ski centri za stranicu "Konkurencija" (istraživanje se
+# pokreće samo ručno, 1 Perplexity poziv po konkurentu).
+COMPETITORS = [
+    "Bjelašnica",
+    "Kopaonik",
+    "Vlašić",
+    "Kolašin",
+    "Stara planina",
+]

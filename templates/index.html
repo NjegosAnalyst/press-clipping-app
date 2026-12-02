@@ -26,6 +26,10 @@
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="14 7 21 7 21 14"></polyline></svg>
           Trendovi
         </a>
+        <a href="{{ url_for('competitors') }}" class="topbar-nav-link">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l6-12 4 7 3-4 5 9z"></path></svg>
+          Konkurencija
+        </a>
       </nav>
 
       <div class="topbar-metric">
@@ -35,6 +39,10 @@
 
       <div class="topbar-actions">
         <span id="check-status" class="check-status"></span>
+        <button id="check-perplexity-btn" class="btn btn-secondary" type="button"
+                title="{% if perplexity_configured %}Pretraga weba preko Perplexity-ja (troši API pozive){% else %}PERPLEXITY_API_KEY nije postavljen{% endif %}">
+          🌐 Provjeri Perplexity
+        </button>
         <button id="check-now-btn" class="btn btn-accent" type="button">
           <svg class="icon-refresh" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
           Provjeri sada
@@ -109,7 +117,7 @@
             {% elif filters.source %}<span class="pill">{{ filters.source }}</span>{% endif %}
             {% if filters.keyword %}<span class="pill">{{ filters.keyword }}</span>{% endif %}
             {% if filters.sentiment %}<span class="pill">{{ sentiment_label(filters.sentiment) }}</span>{% endif %}
-            {% if filters.content_type == 'news' %}<span class="pill">📰 Vijesti</span>{% elif filters.content_type == 'youtube' %}<span class="pill">▶ YouTube</span>{% endif %}
+            {% if filters.content_type == 'news' %}<span class="pill">📰 Vijesti</span>{% elif filters.content_type == 'youtube' %}<span class="pill">▶ YouTube</span>{% elif filters.content_type == 'web' %}<span class="pill">🌐 Web (Perplexity)</span>{% endif %}
             {% if filters.date_from %}<span class="pill">od {{ filters.date_from }}</span>{% endif %}
             {% if filters.date_to %}<span class="pill">do {{ filters.date_to }}</span>{% endif %}
           </div>
@@ -156,11 +164,14 @@
              class="content-type-tab {% if filters.content_type == 'news' %}active{% endif %}">📰 Vijesti</a>
           <a href="{{ url_for('index', source=filters.source, keyword=filters.keyword, date_from=filters.date_from, date_to=filters.date_to, sentiment=filters.sentiment, content_type='youtube') }}"
              class="content-type-tab {% if filters.content_type == 'youtube' %}active{% endif %}">▶ YouTube</a>
+          <a href="{{ url_for('index', source=filters.source, keyword=filters.keyword, date_from=filters.date_from, date_to=filters.date_to, sentiment=filters.sentiment, content_type='web') }}"
+             class="content-type-tab {% if filters.content_type == 'web' %}active{% endif %}">🌐 Web (Perplexity)</a>
         </div>
 
         <div class="results-header">
           <h2>Praćeni članci</h2>
-          <span class="last-check">Posljednja provjera feedova: <strong>{{ last_check or "još nije izvršena" }}</strong></span>
+          <span class="last-check">Posljednja provjera feedova: <strong>{{ last_check or "još nije izvršena" }}</strong>
+            · Perplexity: <strong>{{ last_check_perplexity or "još nije izvršena" }}</strong></span>
         </div>
 
         {% if articles %}
@@ -223,12 +234,39 @@
         const res = await fetch("{{ url_for('check_now') }}", { method: "POST" });
         const data = await res.json();
         status.textContent = `Pronađeno novih članaka: ${data.new_articles}`;
+        if (data.failed && data.failed.length) {
+          alert(`Pronađeno novih članaka: ${data.new_articles}\nNije uspjelo: ${data.failed.join(", ")} (ostalo je obrađeno).`);
+        }
         window.location.reload();
       } catch (err) {
         status.textContent = "Greška prilikom provjere feedova.";
         btn.disabled = false;
         btn.innerHTML = originalHTML;
       }
+    });
+
+    const pxBtn = document.getElementById("check-perplexity-btn");
+    pxBtn.addEventListener("click", async () => {
+      pxBtn.disabled = true;
+      const originalHTML = pxBtn.innerHTML;
+      pxBtn.innerHTML = "⏳ Perplexity...";
+      status.textContent = "";
+      try {
+        const res = await fetch("{{ url_for('check_perplexity_now') }}", { method: "POST" });
+        const data = await res.json();
+        const usage = `(danas ${data.calls_today}/${data.calls_limit} poziva)`;
+        if (data.status === "ok") {
+          status.textContent = `Perplexity: ${data.new_articles} novih ${usage}`;
+          if (data.new_articles > 0) { window.location.reload(); return; }
+        } else {
+          status.textContent = `Perplexity: ${data.message || "greška"} ${usage}`;
+          if (data.new_articles > 0) { window.location.reload(); return; }
+        }
+      } catch (err) {
+        status.textContent = "Greška prilikom Perplexity provjere.";
+      }
+      pxBtn.disabled = false;
+      pxBtn.innerHTML = originalHTML;
     });
   </script>
 </body>

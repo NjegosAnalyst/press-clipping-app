@@ -1,6 +1,8 @@
 """Flask aplikacija za praćenje vijesti (press clipping)."""
 import io
+import json
 import os
+import re
 from collections import Counter
 from datetime import datetime
 
@@ -8,16 +10,18 @@ import openpyxl
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 from flask import Flask, jsonify, render_template, request, send_file
+from markupsafe import Markup, escape
 
 import db
-from config import KEYWORDS, KEYWORD_VARIATIONS
+from config import COMPETITORS, KEYWORDS, KEYWORD_VARIATIONS, PERPLEXITY_MAX_CALLS_PER_DAY
 from fetcher import check_feeds
-from scheduler import start_scheduler
+import perplexity_fetcher
+from scheduler import safe_job, start_scheduler
 from youtube_fetcher import check_youtube
 
 app = Flask(__name__)
 
-CHANNEL_LABELS = {"google_news": "Google News", "rss": "Direktni RSS", "youtube": "YouTube"}
+CHANNEL_LABELS = {"google_news": "Google News", "rss": "Direktni RSS", "youtube": "YouTube", "perplexity": "Web (Perplexity)"}
 
 # Sentinel vrijednost za opciju "Samo YouTube" u filteru "Izvor" - filtrira po
 # kanalu (channel='youtube') umjesto po tačnom nazivu izvora/kanala.
@@ -66,6 +70,8 @@ def resolve_channel_filter(filters):
         return "youtube", None
     if filters["content_type"] == "news":
         return None, NEWS_CHANNELS
+    if filters["content_type"] == "web":
+        return "perplexity", None
     return None, None
 
 
@@ -101,6 +107,8 @@ def index():
         keywords=ALL_KEYWORDS,
         filters=filters,
         last_check=db.get_meta("last_check"),
+        last_check_perplexity=db.get_meta("last_check_perplexity"),
+        perplexity_configured=perplexity_fetcher.is_configured(),
         total=len(articles),
         total_all=len(all_articles),
         articles_today=articles_today,
@@ -134,15 +142,95 @@ def api_trends():
 
 @app.route("/check-now", methods=["POST"])
 def check_now():
-    new_count = check_feeds()
-    new_count += check_youtube()
+    # RSS i YouTube su izolovani - ako jedan padne, drugi se ipak izvrši.
+    new_count = 0
+    errors = []
+    for name, func in (("RSS", check_feeds), ("YouTube", check_youtube)):
+        result = safe_job(name, func)
+        if result is None:
+            errors.append(name)
+        else:
+            new_count += result
     return jsonify(
         {
-            "status": "ok",
+            "status": "ok" if not errors else "partial",
+            "failed": errors,
             "new_articles": new_count,
             "last_check": db.get_meta("last_check"),
         }
     )
+
+
+@app.route("/check-perplexity", methods=["POST"])
+def check_perplexity_now():
+    result = safe_job("Perplexity", perplexity_fetcher.check_perplexity)
+    if result is None:
+        result = {"status": "error", "new_articles": 0, "message": "Perplexity provjera nije uspjela (vidi log)."}
+    result["calls_today"] = perplexity_fetcher.calls_today()
+    result["calls_limit"] = PERPLEXITY_MAX_CALLS_PER_DAY
+    return jsonify(result)
+
+
+_CITATION_RE = re.compile(r"\[(\d+)\]")
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+
+
+def render_report(summary, sources):
+    """Pretvara Perplexity markdown odgovor u siguran HTML: **bold** u
+    <strong>, '#' naslove u podebljane redove, a oznake [n] u linkove na
+    odgovarajući izvor."""
+    text = str(escape(summary or ""))
+    text = re.sub(r"(?m)^#{1,6}\s*(.+)$", r"<strong>\1</strong>", text)
+    text = _BOLD_RE.sub(r"<strong>\1</strong>", text)
+
+    def link(match):
+        idx = int(match.group(1)) - 1
+        if 0 <= idx < len(sources):
+            url = escape(sources[idx]["url"])
+            return f'<a class="cite" href="{url}" target="_blank" rel="noopener noreferrer">[{idx + 1}]</a>'
+        return match.group(0)
+
+    return Markup(_CITATION_RE.sub(link, text))
+
+
+@app.route("/konkurencija")
+def competitors():
+    runs = db.get_competitor_runs()
+    selected_run = request.args.get("run") or (runs[0]["run_at"] if runs else None)
+    reports = []
+    if selected_run:
+        for row in db.get_competitor_reports(selected_run):
+            try:
+                sources = json.loads(row["sources"] or "[]")
+            except ValueError:
+                sources = []
+            reports.append(
+                {
+                    "competitor": row["competitor"],
+                    "html": render_report(row["summary"], sources),
+                    "sources": sources,
+                    "error": row["error"],
+                }
+            )
+    return render_template(
+        "competitors.html",
+        runs=runs,
+        selected_run=selected_run,
+        reports=reports,
+        competitors=COMPETITORS,
+        total_all=len(db.query_articles()),
+        perplexity_configured=perplexity_fetcher.is_configured(),
+        calls_today=perplexity_fetcher.calls_today(),
+        calls_limit=PERPLEXITY_MAX_CALLS_PER_DAY,
+    )
+
+
+@app.route("/konkurencija/istrazi", methods=["POST"])
+def competitors_research():
+    result = safe_job("Konkurencija", perplexity_fetcher.research_competitors)
+    if result is None:
+        result = {"status": "error", "message": "Istraživanje nije uspjelo (vidi log)."}
+    return jsonify(result)
 
 
 @app.route("/export")

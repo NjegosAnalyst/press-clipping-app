@@ -27,6 +27,10 @@
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="14 7 21 7 21 14"></polyline></svg>
           Trendovi
         </a>
+        <a href="{{ url_for('competitors') }}" class="topbar-nav-link">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20l6-12 4 7 3-4 5 9z"></path></svg>
+          Konkurencija
+        </a>
       </nav>
 
       <div class="topbar-metric">
@@ -101,8 +105,8 @@
     Chart.defaults.borderColor = COLOR_BORDER;
     Chart.defaults.font.family = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif";
 
-    const CHANNEL_LABELS = { google_news: "Google News", rss: "Direktni RSS", youtube: "YouTube" };
-    const CHANNEL_COLORS = { google_news: COLOR_ACCENT, rss: COLOR_BLUE, youtube: COLOR_YOUTUBE };
+    const CHANNEL_LABELS = { google_news: "Google News", rss: "Direktni RSS", youtube: "YouTube", perplexity: "Web (Perplexity)" };
+    const CHANNEL_COLORS = { google_news: COLOR_ACCENT, rss: COLOR_BLUE, youtube: COLOR_YOUTUBE, perplexity: COLOR_GOOD };
 
     function formatDayLabel(isoDay) {
       const [, month, day] = isoDay.split("-");
